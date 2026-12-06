@@ -1,52 +1,87 @@
-import { Open_Sans, Lato, Faustina, Playfair_Display, Noto_Naskh_Arabic } from 'next/font/google'
+// Self-hosted fonts. Every family is loaded with next/font/local from woff2
+// files committed under src/fonts/, so `next build` never contacts Google.
+// The Google Fonts loader (next/font/google) downloads from
+// fonts.googleapis.com at build time, and a slow or failed fetch broke CI,
+// Lighthouse and the Pages deploy (FreeForCharity/FFC-IN-Footer_Only_Template#163).
+// __tests__/lib/fonts.test.ts fails if that loader comes back.
+//
+// Files are the @fontsource 5.3.0 builds, each family with its SIL Open Font
+// License in src/fonts/<family>/LICENSE. A family with a variable build loads
+// ONE `<family>-<subset>-wght-<style>.woff2` covering a weight range (the same
+// single file the Google loader served); the others load one file per weight.
+// Export names, CSS variable names, weights and preload settings are the same
+// as the Google version, so no page or style edits are needed.
+//
+// next/font/local requires literal options at module scope, which is why each
+// family is spelled out rather than built by a helper.
+import localFont from 'next/font/local'
 
-// Only the faces this site actually renders are loaded. Fonts that are not
-// used on the homepage set `preload: false` so they don't emit a high-priority
-// <link rel="preload"> that competes for bandwidth on every route's initial
-// navigation — they still load on demand (with `display: swap`) on the pages
-// that use them.
-
-// Serif display face for The Afghanistan Affairs headings (matches the
-// research-institute design direction). Used on the homepage → preloaded.
-export const playfairDisplay = Playfair_Display({
-  subsets: ['latin'],
+export const playfairDisplay = localFont({
+  src: [
+    {
+      path: '../fonts/playfair-display/playfair-display-latin-wght-normal.woff2',
+      weight: '400 900',
+      style: 'normal',
+    },
+  ],
   display: 'swap',
   variable: '--font-playfair-display',
-  weight: ['400', '500', '600', '700', '800'],
+  fallback: ['Georgia', 'Times New Roman', 'serif'],
+  adjustFontFallback: 'Times New Roman',
 })
 
-// Body copy across the whole site → preloaded.
-export const openSans = Open_Sans({
-  subsets: ['latin'],
+export const openSans = localFont({
+  src: [
+    {
+      path: '../fonts/open-sans/open-sans-latin-wght-normal.woff2',
+      weight: '300 800',
+      style: 'normal',
+    },
+  ],
   display: 'swap',
   variable: '--font-open-sans',
-  weight: ['400', '500', '600', '700', '800'],
+  fallback: ['Helvetica Neue', 'Arial', 'sans-serif'],
+  adjustFontFallback: 'Arial',
 })
 
-// Naskh face for Pashto / Dari (Arabic-script) article content only. Not on the
-// homepage, so it is not preloaded.
-export const notoNaskhArabic = Noto_Naskh_Arabic({
-  subsets: ['arabic'],
+export const notoNaskhArabic = localFont({
+  src: [
+    {
+      path: '../fonts/noto-naskh-arabic/noto-naskh-arabic-arabic-wght-normal.woff2',
+      weight: '400 700',
+      style: 'normal',
+    },
+  ],
   display: 'swap',
   variable: '--font-noto-naskh',
-  weight: ['400', '500', '600', '700'],
   preload: false,
+  fallback: ['Helvetica Neue', 'Arial', 'sans-serif'],
+  adjustFontFallback: 'Arial',
 })
 
-// Used only on a couple of legal pages (#lato-font) → not preloaded.
-export const lato = Lato({
-  subsets: ['latin'],
+export const lato = localFont({
+  src: [
+    { path: '../fonts/lato/lato-latin-400-normal.woff2', weight: '400', style: 'normal' },
+    { path: '../fonts/lato/lato-latin-700-normal.woff2', weight: '700', style: 'normal' },
+  ],
   display: 'swap',
   variable: '--font-lato',
-  weight: ['400', '700'],
   preload: false,
+  fallback: ['Helvetica Neue', 'Arial', 'sans-serif'],
+  adjustFontFallback: 'Arial',
 })
 
-// Used only on legal pages (#faustina-font) → not preloaded.
-export const faustina = Faustina({
-  subsets: ['latin'],
+export const faustina = localFont({
+  src: [
+    {
+      path: '../fonts/faustina/faustina-latin-wght-normal.woff2',
+      weight: '300 800',
+      style: 'normal',
+    },
+  ],
   display: 'swap',
   variable: '--font-faustina',
-  weight: ['400', '500', '600', '700'],
   preload: false,
+  fallback: ['Georgia', 'Times New Roman', 'serif'],
+  adjustFontFallback: 'Times New Roman',
 })

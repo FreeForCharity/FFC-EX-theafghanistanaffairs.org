@@ -1,123 +1,202 @@
-// Mock next/font/google so it echoes the call's configuration back out.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+
+// Mock next/font/local so it echoes the call's configuration back out.
 // next/jest's default mock returns literal "variable", which strips the
-// data we care about (the configured CSS variable name).
-jest.mock('next/font/google', () => {
-  const echo = (config: Record<string, unknown>) => ({
+// data we care about (the configured CSS variable name and the src files).
+jest.mock('next/font/local', () => ({
+  __esModule: true,
+  default: (config: Record<string, unknown>) => ({
     className: 'mock-className',
     style: { fontFamily: 'mock-family' },
     variable: config.variable,
-    weight: config.weight,
-    subsets: config.subsets,
+    src: config.src,
     display: config.display,
-    preload: config.preload,
+  }),
+}))
+
+import * as fonts from '../../src/lib/fonts'
+
+const ROOT = join(__dirname, '..', '..')
+const SRC_DIR = join(ROOT, 'src')
+const MODULE_FILE = join(ROOT, 'src/lib/fonts.ts')
+// next/font/local resolves each `path` relative to the calling module.
+const MODULE_DIR = dirname(MODULE_FILE)
+
+type LocalSrc = { path: string; weight: string; style: string }
+type MockFont = { variable?: string; src?: LocalSrc[]; display?: string }
+type Expected = {
+  variable: string | null
+  subset: string
+  weights: Record<string, string[]>
+}
+
+// Every family the site used with next/font/google, with the CSS variable,
+// subset and weights/styles it asked Google for.
+const EXPECTED: Record<string, Expected> = {
+  playfairDisplay: {
+    variable: '--font-playfair-display',
+    subset: 'latin',
+    weights: {
+      normal: ['400', '500', '600', '700', '800'],
+    },
+  },
+  openSans: {
+    variable: '--font-open-sans',
+    subset: 'latin',
+    weights: {
+      normal: ['400', '500', '600', '700', '800'],
+    },
+  },
+  notoNaskhArabic: {
+    variable: '--font-noto-naskh',
+    subset: 'arabic',
+    weights: {
+      normal: ['400', '500', '600', '700'],
+    },
+  },
+  lato: {
+    variable: '--font-lato',
+    subset: 'latin',
+    weights: {
+      normal: ['400', '700'],
+    },
+  },
+  faustina: {
+    variable: '--font-faustina',
+    subset: 'latin',
+    weights: {
+      normal: ['400', '500', '600', '700'],
+    },
+  },
+}
+
+const allFonts = fonts as unknown as Record<string, MockFont>
+const srcOf = (font: MockFont) => font.src ?? []
+
+// A `weight` is either one weight ('400', a static file) or a range
+// ('300 800', a variable file covering every weight in between).
+const covers = (weight: string, w: string) => {
+  const [lo, hi = lo] = weight.split(' ').map(Number)
+  return Number(w) >= lo && Number(w) <= hi
+}
+
+describe('self-hosted fonts module', () => {
+  it('exports exactly the expected font instances', () => {
+    expect(Object.keys(allFonts).sort()).toEqual(Object.keys(EXPECTED).sort())
   })
-  return {
-    Open_Sans: echo,
-    Lato: echo,
-    Faustina: echo,
-    Playfair_Display: echo,
-    Noto_Naskh_Arabic: echo,
-  }
-})
 
-import { openSans, lato, faustina, playfairDisplay, notoNaskhArabic } from '../../src/lib/fonts'
-
-describe('fonts module exports', () => {
-  const allFonts = {
-    openSans,
-    lato,
-    faustina,
-    playfairDisplay,
-  } as const
-
-  it('exports a defined font object for every named Google font', () => {
-    for (const [name, font] of Object.entries(allFonts)) {
-      expect(font).toBeDefined()
-      expect(typeof font).toBe('object')
-      expect(font).not.toBeNull()
-      expect({ name, hasKeys: Object.keys(font).length > 0 }).toEqual({
+  it('keeps every CSS variable name and swap display', () => {
+    for (const [name, exp] of Object.entries(EXPECTED)) {
+      const font = allFonts[name]
+      expect({ name, variable: font.variable ?? null, display: font.display }).toEqual({
         name,
-        hasKeys: true,
-      })
-    }
-  })
-
-  it('exposes a CSS variable name on every font matching --font-<kebab-name>', () => {
-    const expected: Record<keyof typeof allFonts, string> = {
-      openSans: '--font-open-sans',
-      lato: '--font-lato',
-      faustina: '--font-faustina',
-      playfairDisplay: '--font-playfair-display',
-    }
-
-    for (const [name, font] of Object.entries(allFonts)) {
-      const variable = (font as { variable?: string }).variable
-      expect({ name, variable }).toEqual({
-        name,
-        variable: expected[name as keyof typeof allFonts],
-      })
-    }
-  })
-
-  it('configures the latin subset and swap display for every font', () => {
-    for (const [name, font] of Object.entries(allFonts)) {
-      const cfg = font as { subsets?: string[]; display?: string }
-      expect({ name, subsets: cfg.subsets, display: cfg.display }).toEqual({
-        name,
-        subsets: ['latin'],
+        variable: exp.variable,
         display: 'swap',
       })
     }
   })
 
-  it('configures weight for each font matching the original definition', () => {
-    const expectedWeight: Record<keyof typeof allFonts, string | string[]> = {
-      openSans: ['400', '500', '600', '700', '800'],
-      lato: ['400', '700'],
-      faustina: ['400', '500', '600', '700'],
-      playfairDisplay: ['400', '500', '600', '700', '800'],
-    }
-
-    for (const [name, font] of Object.entries(allFonts)) {
-      const weight = (font as { weight?: string | string[] }).weight
-      expect({ name, weight }).toEqual({
-        name,
-        weight: expectedWeight[name as keyof typeof allFonts],
-      })
+  it('covers every weight and style the Google definition had', () => {
+    for (const [name, exp] of Object.entries(EXPECTED)) {
+      const src = srcOf(allFonts[name])
+      for (const [style, weights] of Object.entries(exp.weights)) {
+        const missing = weights.filter(
+          (w) => !src.some((s) => s.style === style && covers(s.weight, w))
+        )
+        expect({ name, style, missing }).toEqual({ name, style, missing: [] })
+      }
     }
   })
 
-  it('exports exactly the expected font instances', () => {
-    expect(Object.keys(allFonts).sort()).toEqual(
-      ['faustina', 'lato', 'openSans', 'playfairDisplay'].sort()
+  it('points every source at a committed woff2 file that exists', () => {
+    for (const [name, exp] of Object.entries(EXPECTED)) {
+      const src = srcOf(allFonts[name])
+      expect(src.length).toBeGreaterThan(0)
+      for (const { path } of src) {
+        const abs = resolve(MODULE_DIR, path)
+        expect({ name, path, subset: path.includes(`-${exp.subset}-`) }).toEqual({
+          name,
+          path,
+          subset: true,
+        })
+        expect({ name, path, exists: existsSync(abs) }).toEqual({ name, path, exists: true })
+        // woff2 magic number: the file is a real font, not an LFS pointer or stub.
+        expect(readFileSync(abs).subarray(0, 4).toString('latin1')).toBe('wOF2')
+      }
+    }
+  })
+
+  it('ships the Open Font License alongside every self-hosted family', () => {
+    const dirs = new Set(
+      Object.values(allFonts).flatMap((f) => srcOf(f).map((s) => resolve(MODULE_DIR, s.path, '..')))
     )
-  })
-
-  it('preloads only the homepage faces (playfair + open-sans); others opt out', () => {
-    // Fonts not used on the homepage set preload:false so they don't emit a
-    // high-priority <link rel="preload"> that competes for bandwidth on every
-    // route's initial navigation.
-    expect((openSans as { preload?: boolean }).preload).not.toBe(false)
-    expect((playfairDisplay as { preload?: boolean }).preload).not.toBe(false)
-    expect((lato as { preload?: boolean }).preload).toBe(false)
-    expect((faustina as { preload?: boolean }).preload).toBe(false)
-    expect((notoNaskhArabic as { preload?: boolean }).preload).toBe(false)
+    for (const dir of dirs) {
+      const license = join(dir, 'LICENSE')
+      expect({ dir, exists: existsSync(license) }).toEqual({ dir, exists: true })
+      expect(readFileSync(license, 'utf8')).toMatch(/Open Font License/)
+    }
   })
 })
 
-describe('notoNaskhArabic (RTL / Arabic-script font)', () => {
-  // Kept separate from the latin allFonts checks above because this face
-  // intentionally loads the `arabic` subset for Pashto/Dari content.
-  it('configures the arabic subset, swap display, expected weights and CSS variable', () => {
-    const cfg = notoNaskhArabic as {
-      variable?: string
-      subsets?: string[]
-      display?: string
-      weight?: string | string[]
+describe('no Google-hosted fonts', () => {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).flatMap((n) => {
+      const full = join(dir, n)
+      return statSync(full).isDirectory() ? walk(full) : [full]
+    })
+
+  // An import, re-export, dynamic import or require of the module counts;
+  // naming it in a comment does not.
+  const NEXT_FONT_GOOGLE =
+    /\b(?:from|import|require)\s*\(?\s*(?:\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/\s*)*(['"])next\/font\/google(?:\/[^'"]*)?\1/g
+  // One pass that tracks strings and url(...), so a `//` or `/*` inside a
+  // string is not a comment.
+  const commentSpans = (body: string) => {
+    const spans: Array<[number, number]> = []
+    let i = 0
+    while (i < body.length) {
+      const ch = body[i]
+      if (ch === '"' || ch === "'" || ch === '`') {
+        i++
+        while (i < body.length && body[i] !== ch && (ch === '`' || body[i] !== '\n')) {
+          i += body[i] === '\\' ? 2 : 1
+        }
+        i++
+      } else if (/^url\(/i.test(body.slice(i, i + 4))) {
+        const end = body.indexOf(')', i)
+        i = end === -1 ? body.length : end + 1
+      } else if (ch === '/' && (body[i + 1] === '*' || body[i + 1] === '/')) {
+        const end = body[i + 1] === '*' ? body.indexOf('*/', i + 2) : body.indexOf('\n', i)
+        const stop = end === -1 ? body.length : body[i + 1] === '*' ? end + 2 : end
+        spans.push([i, stop])
+        i = stop
+      } else i++
     }
-    expect(cfg.variable).toBe('--font-noto-naskh')
-    expect(cfg.subsets).toEqual(['arabic'])
-    expect(cfg.display).toBe('swap')
-    expect(cfg.weight).toEqual(['400', '500', '600', '700'])
+    return spans
+  }
+  const inComment = (code: string, at: number) =>
+    commentSpans(code).some(([start, stop]) => at >= start && at < stop)
+  const flagged = (code: string) =>
+    [...code.matchAll(NEXT_FONT_GOOGLE)].some((m) => !inComment(code, m.index ?? 0))
+
+  it('never imports next/font/google anywhere under src/', () => {
+    const offenders = walk(SRC_DIR)
+      .filter((f) => /\.(tsx?|jsx?|mjs|cjs)$/.test(f))
+      .filter((f) => flagged(readFileSync(f, 'utf8')))
+      .map((f) => f.slice(ROOT.length + 1))
+    expect(offenders).toEqual([])
+  })
+
+  it('applies that rule to imports but not to comments', () => {
+    expect(flagged("import { Lato } from 'next/font/google'")).toBe(true)
+    expect(flagged("await import(/* webpackPrefetch: true */ 'next/font/google')")).toBe(true)
+    expect(flagged("// import { Lato } from 'next/font/google'")).toBe(false)
+    expect(flagged("const s = '/*'; import('next/font/google')")).toBe(true)
+    expect(flagged("/*\n import { Lato } from 'next/font/google'\n*/")).toBe(false)
+  })
+
+  it('imports next/font/local in the fonts module', () => {
+    expect(readFileSync(MODULE_FILE, 'utf8')).toMatch(/from\s+['"]next\/font\/local['"]/)
   })
 })
